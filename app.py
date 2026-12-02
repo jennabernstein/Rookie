@@ -16,6 +16,8 @@ from engine.advanced import DEFAULT_TEAMS, compare_pro, pro_table, upcoming_week
 from engine.compare import compare_players
 from engine.data import load_game_logs, load_meta, load_players, load_schedule
 from engine.scoring import SCORING, SCORING_PRESETS, add_fantasy_points
+from engine.coach import build_facts
+from ui import coach as coach_ui
 from ui import components as ui
 from ui import learn
 
@@ -111,6 +113,8 @@ with tab_compare:
         ui.verdict_banner(result, pick_color)
         for w in result.get("warnings", []):
             st.warning(w, icon="⚠️")
+        facts = build_facts(result, scoring)
+        coach_ui.coach_take(facts)
 
         card_a, card_b = st.columns(2, gap="medium")
         with card_a:
@@ -213,4 +217,7 @@ with tab_learn:
     learn.render()
 
 with tab_coach:
-    st.info("💬 Your AI coach is coming soon: ask anything about players, strategy, or fantasy terms.")
+    if name_a == name_b:
+        st.info("Pick two different players on the ⚖️ Compare tab, then ask the coach about them.")
+    else:
+        coach_ui.coach_chat(facts)
