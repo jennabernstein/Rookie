@@ -14,21 +14,34 @@ from engine import coach
 # Streamlit tags keyed elements with a "st-key-<key>" class, which we style here.
 PANEL_CSS = """
 <style>
-.block-container { max-width: 1560px; }  /* room for the panel without squeezing the page */
-div[data-testid="stColumn"]:has(.st-key-coach_panel) {
-  position: sticky; top: 3.75rem; align-self: flex-start;   /* stays in view while you scroll */
-}
+/* Desktop: the panel is docked to the right edge of the window and never moves.
+   The page makes room for it with extra right padding. */
+.block-container { max-width: 1640px; padding-right: calc(var(--rk-panel-w) + 3.5rem) !important; }
+:root { --rk-panel-w: 380px; }
 .st-key-coach_panel {
-  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 16px; padding: 1rem 1rem 0.75rem;
+  position: fixed; top: 4.25rem; bottom: 1.25rem; right: 1.5rem; width: var(--rk-panel-w); z-index: 100;
+  flex-wrap: nowrap; background: #121826; border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px; padding: 1rem 1rem 0.75rem; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
 }
+.st-key-coach_panel > * { flex: none; }
+/* The message area takes whatever height is left, and scrolls only when the chat is longer.
+   column-reverse keeps the scroll pinned to the newest message; the auto margin keeps a
+   short chat at the top. */
+.st-key-coach_panel > div:has(> .st-key-coach_msgs) {
+  flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse;
+}
+.st-key-coach_msgs { margin-bottom: auto; flex: none; }
 .st-key-coach_panel .rk-coach-title { font-family: 'Archivo Black', sans-serif; font-size: 1.15rem; }
 .st-key-coach_panel [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }   /* keep ✕ beside the title */
 .st-key-coach_panel [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; }
-/* Phones: the panel stacks under the page, so a floating button jumps down to it. */
+
+/* Phones: no room to dock, so the panel sits under the page and a floating button jumps to it. */
 .rk-coach-jump { display: none; }
 #ask-the-coach { scroll-margin-top: 4.5rem; }   /* land below the top bar */
 @media (max-width: 640px) {
+  .block-container { padding-right: 1rem !important; }
+  .st-key-coach_panel { position: static; width: auto; box-shadow: none; }
+  .st-key-coach_panel > div:has(> .st-key-coach_msgs) { flex: none; max-height: 65vh; }
   .rk-coach-jump {
     display: block; position: fixed; right: 1rem; bottom: 1rem; z-index: 1000;
     background: #FF6B2C; color: #0B0F17 !important; font-weight: 700; text-decoration: none !important;
@@ -153,7 +166,7 @@ def _queue(question: str) -> None:
 
 def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
                 table: pd.DataFrame | None = None) -> None:
-    """Right-hand chat panel: ask anything; the coach can see the matchup on screen."""
+    """Chat panel docked on the right: ask anything; the coach can see the matchup on screen."""
     st.markdown(PANEL_CSS, unsafe_allow_html=True)
     history = st.session_state.setdefault("coach_chat", [])
     if table is not None:
@@ -173,7 +186,7 @@ def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
         else:
             st.caption("👀 Pick two players on ⚖️ Compare and I'll see them too.")
 
-        messages = st.container(height=460, key="coach_msgs", border=False)
+        messages = st.container(key="coach_msgs")
         typed = st.chat_input("Ask anything, e.g. “Should I start LeBron instead?”")
         question = typed or st.session_state.pop("coach_pending", None)
 

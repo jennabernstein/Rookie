@@ -50,9 +50,9 @@ def week_label(monday: date) -> str:
 
 # --- Header + mode ----------------------------------------------------------------
 
-# The coach panel sits to the right of the page; closed, the page gets the full width.
-coach_open = coach_ui.is_open()
-main, side = st.columns([2.6, 1], gap="large") if coach_open else (st.container(), None)
+# The coach panel docks to the right edge of the window (see ui/coach.py); the page
+# makes room for it while it's open and takes the full width when it's closed.
+main = st.container()
 
 with main:
     ui.hero()
@@ -223,7 +223,6 @@ with main:
 
 # --- AI coach panel (visible from every tab) ----------------------------------------
 
-coach_ui.open_button()  # floating "💬 Coach" bubble, only shown while the panel is closed
-if side is not None:
-    with side:
-        coach_ui.coach_panel(facts, players, logs, table if pro else None)
+coach_ui.open_button()  # floating "Ask the coach" bubble, only shown while the panel is closed
+if coach_ui.is_open():
+    coach_ui.coach_panel(facts, players, logs, table if pro else None)
