@@ -30,11 +30,22 @@ Rookie is an AI fantasy basketball coach for people who feel like outsiders to f
 
 An LLM is good at explaining things and bad at being trusted with numbers. Rookie splits those two jobs:
 
-```
-NBA stats ─▶ engine (Python) ─▶ verdict + facts ─▶ Gemini ─▶ number check ─▶ answer
-              decides                                explains    rejects any
-              everything                                         number the
-                                                                 engine didn't produce
+```mermaid
+flowchart LR
+    stats[("NBA stats")] --> engine["<b>Engine</b> (Python)<br/>decides everything"]
+    engine --> facts["Verdict + facts"]
+    facts --> gemini["<b>Gemini</b><br/>explains"]
+    gemini --> check{"<b>Number check</b><br/>every number from<br/>the engine?"}
+    check -- "yes" --> answer(["Answer"])
+    check -- "no: ask the next model" --> gemini
+    check -. "every model fails" .-> summary(["Engine's own summary"])
+
+    classDef engine fill:#FF6B2C,stroke:#FF6B2C,color:#0B0F17
+    classDef ai fill:#2EC4F1,stroke:#2EC4F1,color:#0B0F17
+    classDef guard fill:#121826,stroke:#FF6B2C,color:#ffffff
+    class engine,facts engine
+    class gemini ai
+    class check guard
 ```
 
 1. **The engine makes every decision** (`engine/`). Fantasy points, projections, the pick, the weekly math and waiver pickups are all ordinary, tested Python.
