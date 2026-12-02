@@ -240,7 +240,8 @@ def compare_pro(base_result: dict, table: pd.DataFrame) -> dict:
             warnings.append(f"{p['name']} has {p['back_to_backs']} back-to-back(s) this week; "
                             "stars sometimes rest one of those games.")
         if p["games_week"] == 0:
-            warnings.append(f"{p['name']}'s team has no games left this week.")
+            warnings.append(f"{p['name']}'s team has no games scheduled for the rest of this week. "
+                            "Newly added games (like NBA Cup knockouts) may not be in our data yet.")
 
     return {
         **base_result,

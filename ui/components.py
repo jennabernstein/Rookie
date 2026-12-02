@@ -65,7 +65,7 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 .rk-num { font-family:'Archivo Black', Impact, sans-serif; font-size:1.9rem; line-height:1; color:#fff; }
 .rk-num.hl { color: var(--accent); }
 .rk-lbl { color:#8A94A8; font-size:0.72rem; text-transform:uppercase; letter-spacing:0.08em; margin-top:0.25rem; }
-.rk-trend { display:inline-block; margin-top:0.9rem; font-size:0.8rem; font-weight:600;
+.rk-trend { display:inline-block; margin:0.9rem 0.3rem 0 0; font-size:0.8rem; font-weight:600;
   padding:0.25rem 0.6rem; border-radius:999px; background:#0B1220; }
 .rk-trend.up { color:#4ADE80; } .rk-trend.down { color:#F87171; } .rk-trend.flat { color:#8A94A8; }
 .rk-badge { position:absolute; top:12px; right:12px; background:var(--accent); color:#0B1220;
@@ -99,6 +99,12 @@ FACTOR_HINTS = {
     "Consistency (lower swing is steadier)": "game-to-game swing; lower = steadier",
     "Floor (worst recent game)": "worst game of the last 10",
     "Ceiling (best recent game)": "best game of the last 10",
+    "Projected points this week": "per-game projection × expected games",
+    "Games left this week": "unplayed games on their team's schedule",
+    "Expected games played": "games left × how often they actually play",
+    "Value over replacement": "points above the best free agent at their position",
+    "Availability (share of team games played)": "1.0 = never misses a game",
+    "Minutes trend (last 10 vs season)": "more minutes lately = bigger role",
 }
 
 
@@ -123,7 +129,7 @@ def section(title: str, subtitle: str = "") -> None:
 def verdict_banner(result: dict, color: str) -> None:
     last_name = result["pick"].split(" ", 1)[-1]
     if result["verdict"] == "clear edge":
-        label, chip = "Our pick", f"+{result['margin']} pts / game"
+        label, chip = "Our pick", f"+{result['margin']} {result.get('margin_unit', 'pts / game')}"
     else:
         label, chip = "Toss-up · slight lean", "too close to call"
     st.markdown(
@@ -136,7 +142,7 @@ def verdict_banner(result: dict, color: str) -> None:
     )
 
 
-def player_card(p: dict, player_id: int, color: str, is_pick: bool) -> None:
+def player_card(p: dict, player_id: int, color: str, is_pick: bool, pro: bool = False) -> None:
     # Two background layers: the headshot, and a gradient underneath that shows
     # through if the headshot ever fails to load.
     photo = (f"background-image: url('{HEADSHOT_URL.format(player_id)}'), "
@@ -144,6 +150,22 @@ def player_card(p: dict, player_id: int, color: str, is_pick: bool) -> None:
     trend = p["trend"]
     trend_cls = "up" if p["trend_label"] == "heating up" else "down" if p["trend_label"] == "cooling off" else "flat"
     arrow = "▲" if trend > 0 else "▼" if trend < 0 else "■"
+    chips = [(f"{arrow} {abs(trend)} · {p['trend_label']}", trend_cls)]
+
+    if pro:
+        stats = [(p["week_projection"], "Pts this week"), (p["games_week"], "Games left"),
+                 (p["projection"], "Per game")]
+        chips.insert(0, (f"📅 {p['week_dates'] or 'no games left'}", "flat"))
+        if p["status"] != "Active":
+            chips.insert(0, (f"⚠️ {p['status']}", "down"))
+    else:
+        stats = [(p["projection"], "Projected"), (p["season_fpts"], "Season avg"),
+                 (p["recent_fpts"], "Last 10 avg")]
+
+    stat_html = "".join(
+        f'<div><div class="rk-num{" hl" if i == 0 else ""}">{v:g}</div><div class="rk-lbl">{lbl}</div></div>'
+        for i, (v, lbl) in enumerate(stats))
+    chip_html = " ".join(f'<div class="rk-trend {cls}">{escape(text)}</div>' for text, cls in chips)
     badge = '<div class="rk-badge">START</div>' if is_pick else ""
     st.markdown(
         f'<div class="rk-card" style="--accent:{color}">{badge}'
@@ -152,12 +174,8 @@ def player_card(p: dict, player_id: int, color: str, is_pick: bool) -> None:
         f'<div class="rk-name">{escape(p["name"])}</div>'
         f'<div class="rk-meta">{escape(p["team"])} · {escape(str(p["position"]))} · '
         f'{p["games_played"]} games · {p["minutes"]} min/game</div>'
-        f'<div class="rk-stats">'
-        f'<div><div class="rk-num hl">{p["projection"]}</div><div class="rk-lbl">Projected</div></div>'
-        f'<div><div class="rk-num">{p["season_fpts"]}</div><div class="rk-lbl">Season avg</div></div>'
-        f'<div><div class="rk-num">{p["recent_fpts"]}</div><div class="rk-lbl">Last 10 avg</div></div>'
-        f'</div>'
-        f'<div class="rk-trend {trend_cls}">{arrow} {abs(trend)} · {p["trend_label"]}</div>'
+        f'<div class="rk-stats">{stat_html}</div>'
+        f'{chip_html}'
         f'</div></div>',
         unsafe_allow_html=True,
     )
