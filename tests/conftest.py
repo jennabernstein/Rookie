@@ -1,7 +1,14 @@
 """Shared test data: tiny hand-made datasets so results are easy to verify by hand."""
 
+import os
+
 import pandas as pd
 import pytest
+
+# Keep the API tests offline: an empty DATABASE_URL stops api.db.load_env() from
+# reading .env.local, so the API counts caps in memory and logs nothing.
+# tests/test_db.py reads the real URL itself when you want to hit Neon.
+os.environ["DATABASE_URL"] = ""
 
 from engine.scoring import add_fantasy_points
 

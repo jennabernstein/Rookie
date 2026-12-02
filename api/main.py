@@ -1,7 +1,12 @@
 """Rookie's HTTP API: the engine and the coach behind JSON endpoints.
 
 Run locally:
+    python -m api.db migrate               # once, and after adding a migration
     uvicorn api.main:app --reload          # http://localhost:8000/docs for the interactive docs
+
+Postgres (Neon) holds the coach's usage caps and answer log when DATABASE_URL is
+set (`neon checkout` writes it to .env.local). Without it everything still works,
+with caps kept in memory.
 
 Same rule as the Streamlit app: the ENGINE decides, the AI only explains. This
 file is thin glue. Every number comes from engine/, exactly as in app.py.
@@ -18,6 +23,7 @@ Endpoints (all under /api):
 from datetime import date, timedelta
 from functools import lru_cache
 import os
+import time
 from pathlib import Path
 import tomllib
 
@@ -25,7 +31,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 import pandas as pd
 
-from api.limits import UsageLimiter
+from api import db
+from api.limits import PostgresLimiter, UsageLimiter
 from api.models import (
     CoachReply, CoachRequest, CompareRequest, CompareResponse, LeagueSettings, Meta,
     PlayerRow, Verdict, Week,
@@ -46,7 +53,8 @@ ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "http://localhost:5173").spl
 app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["GET", "POST"],
                    allow_headers=["*"])
 
-limiter = UsageLimiter()
+db.load_env()
+limiter = PostgresLimiter(db.pool) if db.enabled() else UsageLimiter()
 
 
 # --- Shared data -------------------------------------------------------------------------------
@@ -90,7 +98,19 @@ def _result(req: CompareRequest, scoring, players, logs, table) -> dict:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True, "ai": coach_client() is not None}
+    return {"ok": True, "ai": coach_client() is not None, "database": _db_ok()}
+
+
+def _db_ok() -> bool | None:
+    """True if Postgres answers, False if it's configured but down, None if not configured."""
+    if not db.enabled():
+        return None
+    try:
+        with db.pool().connection() as conn:
+            conn.execute("SELECT 1")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 @app.get("/api/meta", response_model=Meta)
@@ -149,20 +169,27 @@ def ask_coach(req: CoachRequest, request: Request) -> CoachReply:
     recent = " ".join(m.text for m in req.history[-2:] if m.role == "user")
     facts = coach.add_mentions(facts, f"{recent} {req.question}", players, logs, table if req.pro else None)
 
+    started = time.monotonic()
     client = coach_client()
-    visitor = request.client.host if request.client else "unknown"
+    visitor = db.visitor_id(request.client.host if request.client else "unknown")
+    rejected = 0
     if client is None:
-        reply = coach.ask(facts, req.question)
-        return CoachReply(text=reply.text, source="template", remaining=None)
-    if reason := limiter.blocked(visitor):
+        reply = CoachReply(text=coach.ask(facts, req.question).text, source="template", remaining=None)
+    elif reason := limiter.blocked(visitor):
         note = f"{reason}, so here's Rookie's built-in summary instead. Everything else still works."
-        return CoachReply(text=f"_{note}_\n\n{coach.template_answer(facts)}", source="limit",
-                          remaining=limiter.remaining(visitor))
-    history = [{"role": m.role, "text": m.text} for m in req.history[-coach.HISTORY_TURNS:]]
-    reply = coach.ask(facts, req.question, client=client, history=history)
-    if reply.source != "template":
-        limiter.count(visitor)
-    return CoachReply(text=reply.text, source=reply.source, remaining=limiter.remaining(visitor))
+        reply = CoachReply(text=f"_{note}_\n\n{coach.template_answer(facts)}", source="limit",
+                           remaining=limiter.remaining(visitor))
+    else:
+        history = [{"role": m.role, "text": m.text} for m in req.history[-coach.HISTORY_TURNS:]]
+        answer = coach.ask(facts, req.question, client=client, history=history)
+        if answer.source != "template":
+            limiter.count(visitor)
+        rejected = len(answer.rejected)
+        reply = CoachReply(text=answer.text, source=answer.source, remaining=limiter.remaining(visitor))
+    db.log_answer(visitor=visitor, mode="pro" if req.pro else "rookie", player_a=req.player_a,
+                  player_b=req.player_b, question=req.question, answer=reply.text, source=reply.source,
+                  rejected=rejected, ms=round((time.monotonic() - started) * 1000))
+    return reply
 
 
 # --- Helpers --------------------------------------------------------------------------------------

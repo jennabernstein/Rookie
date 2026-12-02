@@ -13,3 +13,7 @@ __pycache__/
 
 # Raw eval output (evals/REPORT.md is the readable summary)
 evals/results/
+.neon
+node_modules/
+.env.local
+.env.*.local
