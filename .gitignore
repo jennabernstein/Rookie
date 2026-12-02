@@ -1,0 +1,12 @@
+# Python virtual environment (each machine builds its own)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets: the Gemini API key lives here, NEVER commit it
+.streamlit/secrets.toml
+.env
+
+# Mac clutter
+.DS_Store
