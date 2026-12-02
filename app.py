@@ -57,16 +57,16 @@ main = st.container()
 with main:
     ui.hero()
 
-    mode_col, *setting_cols = st.columns([1.1, 1.4, 1.4, 0.8])
-    with mode_col:
-        mode = st.segmented_control(
-            "Mode", ["🌱 Rookie", "🏆 Pro"], default="🌱 Rookie", key="mode",
-            help="Rookie: simple per-game comparisons. Pro: weekly schedule, injuries, value over "
-                 "replacement, and your league's scoring.") or "🌱 Rookie"
+    # Mode gets its own row so it never gets squeezed (the coach panel takes room on the right).
+    mode = st.segmented_control(
+        "Mode", ["🌱 Rookie", "🏆 Pro"], default="🌱 Rookie", key="mode",
+        help="Rookie: simple per-game comparisons. Pro: weekly schedule, injuries, value over "
+             "replacement, and your league's scoring.") or "🌱 Rookie"
     pro = mode == "🏆 Pro"
 
     weeks = upcoming_weeks(load_schedule(), TODAY)
     if pro:
+        setting_cols = st.columns([1.5, 1.3, 0.9])
         preset_name = setting_cols[0].selectbox("Scoring style", list(SCORING_PRESETS), key="preset")
         monday = setting_cols[1].selectbox("Week", weeks, format_func=week_label, key="week")
         teams = setting_cols[2].number_input("League size", 6, 20, DEFAULT_TEAMS, key="teams",

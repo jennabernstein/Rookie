@@ -24,13 +24,9 @@ PANEL_CSS = """
   border-radius: 16px; padding: 1rem 1rem 0.75rem; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
 }
 .st-key-coach_panel > * { flex: none; }
-/* The message area takes whatever height is left, and scrolls only when the chat is longer.
-   column-reverse keeps the scroll pinned to the newest message; the auto margin keeps a
-   short chat at the top. */
-.st-key-coach_panel > div:has(> .st-key-coach_msgs) {
-  flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse;
-}
-.st-key-coach_msgs { margin-bottom: auto; flex: none; }
+/* The message area takes whatever height is left, and scrolls only when the chat is longer. */
+.st-key-coach_panel > div:has(> .st-key-coach_msgs) { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.st-key-coach_msgs .stElementContainer:has(.stHtml script) { display: none; }  /* the scroll script */
 .st-key-coach_panel .rk-coach-title { font-family: 'Archivo Black', sans-serif; font-size: 1.15rem; }
 .st-key-coach_panel [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }   /* keep ✕ beside the title */
 .st-key-coach_panel [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; }
@@ -159,6 +155,26 @@ def suggestions(facts: dict) -> list[str]:
             "What do floor and ceiling mean?", "How does fantasy scoring work?"]
 
 
+# After a new answer: scroll the chat so the newest question sits at the top of the
+# message area, with the answer right below it (read long answers from the start).
+SCROLL_TO_NEWEST = """
+<script>
+(() => {{
+  // run {n}: a new number each time, so Streamlit re-runs this script
+  const go = () => {{
+    const box = document.querySelector('.st-key-coach_panel > div:has(> .st-key-coach_msgs)');
+    const msgs = box ? box.querySelectorAll('[data-testid="stChatMessage"]') : [];
+    if (msgs.length < 2) return;
+    const question = msgs[msgs.length - 2];
+    const offset = question.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTo({{ top: box.scrollTop + offset - 8, behavior: "smooth" }});
+  }};
+  setTimeout(go, 60); setTimeout(go, 400);
+}})();
+</script>
+"""
+
+
 def _queue(question: str) -> None:
     """A suggestion was clicked: send it as if it were typed."""
     st.session_state["coach_pending"] = question
@@ -209,6 +225,7 @@ def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
                         reply = _ask(grounded, question, history)
                     _show(reply)
                 history += [{"role": "user", "text": question}, {"role": "assistant", **reply}]
+                st.html(SCROLL_TO_NEWEST.format(n=len(history)), unsafe_allow_javascript=True)
             elif not history:
                 st.caption("Try one of these, or type your own below:")
                 with st.container(key="coach_suggestions"):
