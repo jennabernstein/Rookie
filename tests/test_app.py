@@ -93,3 +93,15 @@ def test_input_example_disappears_after_first_question():
     assert "LeBron" in at.chat_input[0].placeholder
     at.chat_input[0].set_value("What is a floor?").run()
     assert at.chat_input[0].placeholder == "Ask a follow-up…"
+
+
+def test_visitor_cap_switches_to_built_in_summary():
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.secrets["GEMINI_API_KEY"] = "test-key-never-called"   # a client exists, but the cap stops any call
+    at.session_state["coach_ai_used"] = 15
+    at.run()
+    at.chat_input[0].set_value("What is a floor?").run()
+    assert not at.exception
+    answer = at.chat_message[1]
+    assert "visit's 15 AI answers" in answer.markdown[0].value
+    assert any("0 AI answers left" in c.value for c in at.caption)

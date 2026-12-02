@@ -2,7 +2,9 @@
 
 **Fantasy basketball, explained.** Every great manager was a rookie once.
 
-Rookie is an AI fantasy basketball coach for people who feel like outsiders to fantasy sports, whether they're brand new or want to understand the *why* behind a pick. It started as a women-first idea (HerLeague); the core problem turned out to be broader: fantasy tools assume you already speak the language.
+Rookie is an AI fantasy basketball coach for people who feel like outsiders to fantasy sports, whether they're brand new or want to understand the *why* behind a pick. Most fantasy tools assume you already speak the language. Rookie teaches it.
+
+![Compare two players, with the coach answering a question about a player who isn't on screen](docs/screenshots/compare-and-coach.png)
 
 ## What it does
 
@@ -13,6 +15,16 @@ Rookie is an AI fantasy basketball coach for people who feel like outsiders to f
 - **All Players.** Every player ranked and searchable. In Pro mode, this tab also shows the week's best waiver pickups.
 - **Learn.** Nine short lessons with an interactive scoring calculator, a games-per-week simulator, a glossary and a quiz.
 - **Ask the coach.** A chat panel docked beside the page. It can see the matchup on screen and answers questions about any player, term or strategy.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/pro-mode.png" alt="Pro mode: weekly verdict, injury warning, and the coach naming waiver pickups"><br><sub><b>Pro mode:</b> decides by the week, flags injuries, and the coach names real waiver pickups.</sub></td>
+<td width="50%"><img src="docs/screenshots/charts.png" alt="Tale of the tape and where the fantasy points come from"><br><sub><b>The why:</b> head-to-head on every factor, and which stats the fantasy points come from.</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/learn.png" alt="Learn tab with nine plain-English lessons"><br><sub><b>Learn:</b> nine short lessons, calculators and a quiz, with the coach still on hand.</sub></td>
+</tr>
+</table>
 
 ## The core idea: the engine decides, the AI explains
 
@@ -38,7 +50,43 @@ NBA stats ─▶ engine (Python) ─▶ verdict + facts ─▶ Gemini ─▶ num
 
    Each answer is labeled with where it came from.
 
-Answers are cached per matchup and question, which keeps the app well inside Gemini's free tier.
+### Staying inside the free tier
+
+Rookie runs on Gemini's free tier (roughly 500 requests a day per key), which every visitor shares. Three things protect it:
+
+- **Caching:** the same matchup and the same question reuse the earlier answer, with no new request.
+- **Per-visitor cap:** 15 AI answers per session. A counter appears when 5 are left. After that, the coach answers with the engine's built-in summary, so everything still works. A page refresh starts a new session, so this cap stops casual overuse, not a determined user.
+- **Daily cap:** 400 AI answers per day across all visitors. That's the real backstop. It leaves headroom under the free limit and resets at midnight Pacific, when Gemini's quota does.
+
+With billing left off on the Google project, the worst case is that the coach switches to the engine's summaries until the next day. It can't cost money. The API key lives only in Streamlit's secrets and is never sent to the browser.
+
+## Evals: measuring the coach, not just trusting it
+
+`evals/` asks the coach 20 questions with real Gemini, the same way the app does. The questions cover four kinds of matchup, chosen from the current data so they stay valid when stats refresh:
+- a clear edge
+- a toss-up
+- a Pro-mode schedule flip, where the worse player starts because he plays more games
+- an injured player
+
+They also cover term questions, strategy questions and off-topic questions. Each answer is scored on:
+
+- **Numbers:** every number comes from the engine. It also counts how often a model *tried* to invent a number and the check caught it.
+- **Agreement:** a second Gemini model, acting as a judge, reads the answer and says who it recommends. That must never be a player the engine picked against.
+- **Relevance:** it answers the question asked, according to expected keywords plus the judge's rating.
+- **Leaks:** no prompt plumbing reaches the user, for example the word "FACTS".
+- **Length, speed, and which model answered.**
+
+```bash
+python -m evals.run_evals            # ~40 Gemini requests, a few minutes on the free tier
+python -m evals.run_evals --limit 5  # quick check
+```
+
+The latest scorecard is in [`evals/REPORT.md`](evals/REPORT.md). Running the evals has already caught real problems that unit tests couldn't:
+- The coach bolded the player the engine picked *against*, in a "who's the safer start?" answer.
+- It wouldn't say plainly that it can't predict a championship.
+- It leaked the internal word "FACTS" into an answer.
+
+Each one was fixed in the prompt and confirmed on the next run.
 
 ## How it's built
 
@@ -47,6 +95,7 @@ Answers are cached per matchup and question, which keeps the app well inside Gem
 | Scoring, comparison | `engine/scoring.py`, `engine/compare.py` | Projection = 60% season + 40% last 10 games |
 | Weekly / Pro logic | `engine/advanced.py` | Schedule, back-to-backs, availability, value over replacement, waiver finds |
 | AI coach | `engine/coach.py` | Facts, player lookup, prompt, number check, model fallback. No Streamlit, so it's testable on its own |
+| Evals | `evals/` | Real-Gemini scorecard with an LLM judge (see above) |
 | UI | `app.py`, `ui/` | Streamlit. `app.py` is layout only; `ui/` holds styles, the coach panel and the Learn tab |
 | Data | `data/` | Pulled locally from stats.nba.com (`data/fetch_players.py`) and committed as CSV, because stats.nba.com blocks cloud hosts |
 
@@ -68,10 +117,34 @@ mkdir -p .streamlit && echo 'GEMINI_API_KEY = "your-key"' > .streamlit/secrets.t
 python scripts/check_gemini.py   # which Gemini models respond right now
 
 python data/fetch_players.py     # refresh the NBA stats snapshot
-python -m pytest                 # 61 tests, offline (Gemini is faked)
+python -m pytest                 # 62 tests, offline (Gemini is faked)
 ```
 
 `.streamlit/secrets.toml` is git-ignored. On Streamlit Cloud the key goes in **App settings → Secrets**.
+
+## What's next
+
+**Coming soon**
+- **My Team:** enter your roster and get the best weekly lineup, warnings, weak spots by position, and add/drop suggestions.
+
+**Bring in your real league**
+- **Import from Sleeper:** its read API is free and public.
+- **Import from Yahoo:** this needs Yahoo's sign-in (OAuth).
+- **Import from ESPN:** private leagues need browser cookies, so this one is fragile.
+- **Real waiver wire:** an imported league replaces today's estimate with the actual list of available players.
+
+**More sports.** The engine isn't basketball-specific underneath. It's scoring rules applied to stats, plus a schedule, so adding a sport mostly means a new data source:
+- **WNBA:** a fast-growing league whose fans are underserved by fantasy tools. It reuses the same engine.
+- **Football, baseball and hockey:** the same "engine decides, AI explains" approach, with a scoring preset and schedule logic for each sport.
+
+**Smarter decisions**
+- **Category leagues (9-cat):** a very common NBA format. It needs a new scoring model (z-scores per category, punt strategies).
+- **Trade analyzer:** "is this trade fair for me?", built on value over replacement and weekly projections.
+- **Official injury feed:** either a paid API or parsing the NBA's daily injury report, instead of inferring injuries from missed games.
+
+**Keeping it fresh**
+- **Nightly data refresh:** run from GitHub Actions instead of a manual script.
+- **Push alerts:** "your starter is out tonight." This needs accounts and notifications.
 
 ## Known limitations
 

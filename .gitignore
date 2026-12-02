@@ -10,3 +10,6 @@ __pycache__/
 
 # Mac clutter
 .DS_Store
+
+# Raw eval output (evals/REPORT.md is the readable summary)
+evals/results/

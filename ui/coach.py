@@ -4,12 +4,21 @@ The thinking lives in engine/coach.py; this file only handles the API key,
 caching (the free Gemini tier has rate limits), the panel and display.
 """
 
+from datetime import datetime
 import json
+import threading
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
 from engine import coach
+
+# Usage caps, so one visitor (or a busy day) can't use up the free Gemini quota.
+# Past a cap, the coach still answers, with the engine's built-in summary.
+SESSION_LIMIT = 15   # AI answers per visitor session (a page refresh starts a new session)
+DAILY_LIMIT = 400    # AI answers per day across everyone; the free tier allows ~500
+PACIFIC = ZoneInfo("America/Los_Angeles")  # Gemini's daily quota resets at midnight Pacific
 
 # Streamlit tags keyed elements with a "st-key-<key>" class, which we style here.
 PANEL_CSS = """
@@ -19,7 +28,8 @@ PANEL_CSS = """
 .block-container { max-width: 1640px; padding-right: calc(var(--rk-panel-w) + 3.5rem) !important; }
 :root { --rk-panel-w: 380px; }
 .st-key-coach_panel {
-  position: fixed; top: 4.25rem; bottom: 1.25rem; right: 1.5rem; width: var(--rk-panel-w); z-index: 100;
+  /* bottom leaves room for Streamlit Cloud's badge in the bottom-right corner */
+  position: fixed; top: 4.25rem; bottom: 4.25rem; right: 1.5rem; width: var(--rk-panel-w); z-index: 100;
   flex-wrap: nowrap; background: #121826; border: 1px solid rgba(255,255,255,0.08);
   border-radius: 16px; padding: 1rem 1rem 0.75rem; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
 }
@@ -80,16 +90,51 @@ def open_button() -> None:
 
 # --- Asking (cached) ---------------------------------------------------------------------
 
-@st.cache_resource(show_spinner=False)
 def _client():
-    """One Gemini client per server, or None if there's no key (then: template answers)."""
+    """The Gemini client, or None if there's no key (then: template answers)."""
     try:
         key = st.secrets.get("GEMINI_API_KEY", "")
     except Exception:  # no secrets file at all
         key = ""
     if not key or key == "paste-your-key-here":
         return None
+    return _client_for(key)
+
+
+@st.cache_resource(show_spinner=False)
+def _client_for(key: str):
     return coach.make_client(key)
+
+
+# --- Usage caps ----------------------------------------------------------------------------
+
+@st.cache_resource
+def _daily_usage() -> dict:
+    """One counter shared by every visitor on this server."""
+    return {"day": None, "count": 0, "lock": threading.Lock()}
+
+
+def _limit_reason() -> str | None:
+    """Why the next question can't use Gemini, or None if it can."""
+    if st.session_state.get("coach_ai_used", 0) >= SESSION_LIMIT:
+        return f"You've used this visit's {SESSION_LIMIT} AI answers"
+    usage = _daily_usage()
+    if usage["day"] == datetime.now(PACIFIC).date() and usage["count"] >= DAILY_LIMIT:
+        return "The coach has hit today's AI limit"
+    return None
+
+
+def _count_ai_answer() -> None:
+    st.session_state["coach_ai_used"] = st.session_state.get("coach_ai_used", 0) + 1
+    usage, today = _daily_usage(), datetime.now(PACIFIC).date()
+    with usage["lock"]:
+        if usage["day"] != today:
+            usage["day"], usage["count"] = today, 0
+        usage["count"] += 1
+
+
+def ai_answers_left() -> int:
+    return max(0, SESSION_LIMIT - st.session_state.get("coach_ai_used", 0))
 
 
 def _dumps(obj) -> str:
@@ -107,16 +152,21 @@ def _ask(facts: dict, question: str, history: list[dict] | None = None) -> dict:
     history = [{"role": m["role"], "text": m["text"]} for m in (history or [])][-coach.HISTORY_TURNS:]
     if _client() is None:  # don't cache "offline" answers: a key may be added later
         return {"text": coach.ask(facts, question).text, "source": "template"}
+    if reason := _limit_reason():
+        note = f"{reason}, so here's Rookie's built-in summary instead. Everything else still works."
+        return {"text": f"_{note}_\n\n{coach.template_answer(facts)}", "source": "limit"}
     args = (_dumps(facts), question.strip(), _dumps(history))
     reply = _cached_ask(*args)
     if reply["source"] == "template":  # every model failed: let the next try reach Gemini again
         _cached_ask.clear(*args)
+    else:
+        _count_ai_answer()
     return reply
 
 
 def _show(reply: dict) -> None:
     st.markdown(reply["text"].replace("$", r"\$"))  # "$" would start LaTeX in Streamlit
-    if reply["source"] == "template":
+    if reply["source"] in ("template", "limit"):
         st.caption("📐 Built-in summary from Rookie's engine")
     else:
         st.caption(f"Gemini · {reply['source'].removeprefix('gemini-')} · every number checked against "
@@ -250,5 +300,9 @@ def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
                     for text in remaining:
                         st.button(text, key=f"suggest_{text}", width="stretch", on_click=_queue, args=(text,))
 
+        left = ai_answers_left()
+        if _client() is not None and left <= 5:
+            st.caption(f"{left} AI answer{'s' if left != 1 else ''} left this visit"
+                       + ("; after that you'll get Rookie's built-in summaries." if left else "."))
         if history:
             st.button("Clear chat", key="clear_chat", on_click=history.clear)
