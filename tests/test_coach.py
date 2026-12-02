@@ -33,18 +33,23 @@ def facts(players, logs):
 
 
 def test_facts_carry_the_engines_pick(facts):
-    assert facts["pick"] == "Steady Star"
-    assert set(facts["players"]) == {"Steady Star", "Bench Guy"}
+    assert facts["current_matchup"]["pick"] == "Steady Star"
+    assert set(facts["current_matchup"]["players"]) == {"Steady Star", "Bench Guy"}
     assert facts["scoring_per_stat"] == SCORING
 
 
 def test_numbers_from_the_engine_pass(facts):
-    proj = facts["players"]["Steady Star"]["projection"]
+    proj = facts["current_matchup"]["players"]["Steady Star"]["projection"]
     assert coach.unsupported_numbers(f"Start him: he projects {proj} points over his last 10 games.", facts) == []
 
 
 def test_invented_numbers_are_caught(facts):
     assert coach.unsupported_numbers("He's averaging 47.3 points.", facts) == [47.3]
+
+
+def test_numbers_the_user_typed_are_allowed(facts):
+    assert coach.unsupported_numbers("In a 47-team league...", facts, "How do I draft in a 47-team league?") == []
+    assert coach.unsupported_numbers("In a 47-team league...", facts) == [47.0]
 
 
 def test_percent_of_a_fraction_is_allowed():
@@ -94,3 +99,63 @@ def test_no_key_uses_the_template_without_calling_anything(facts):
 
 def test_template_only_uses_engine_numbers(facts):
     assert coach.unsupported_numbers(coach.template_answer(facts), facts) == []
+
+
+def test_no_matchup_template_points_to_compare_tab():
+    assert "Compare tab" in coach.template_answer(coach.build_facts(None, SCORING))
+
+
+def test_history_is_sent_to_the_model(facts):
+    seen = {}
+
+    class Spy(FakeClient):
+        def _generate(self, model, contents, config):
+            seen["prompt"] = contents
+            return SimpleNamespace(text="Same answer as before: Steady Star.")
+
+    history = [{"role": "user", "text": "Is Boom Bust good?"}, {"role": "assistant", "text": "Streaky."}]
+    coach.ask(facts, "What about him?", client=Spy({}), history=history)
+    assert "Is Boom Bust good?" in seen["prompt"] and "QUESTION: What about him?" in seen["prompt"]
+
+
+# --- Finding players mentioned in a question ---------------------------------------
+
+NAMES = ["LeBron James", "Luka Dončić", "Jalen Green", "Jalen Brunson", "Draymond Green", "Bench Guy"]
+
+
+def test_full_name_and_accents():
+    assert coach.find_mentioned("is luka doncic better?", NAMES) == ["Luka Dončić"]
+
+
+def test_unique_first_name_matches():
+    assert coach.find_mentioned("Should I start LeBron instead?", NAMES) == ["LeBron James"]
+
+
+def test_shared_or_common_names_need_the_full_name():
+    assert coach.find_mentioned("Is Jalen good? He's young and green.", NAMES) == []
+    assert coach.find_mentioned("What about Jalen Green?", NAMES) == ["Jalen Green"]
+
+
+def test_unique_last_name_matches():
+    assert coach.find_mentioned("brunson or doncic?", NAMES) == ["Luka Dončić", "Jalen Brunson"]
+
+
+def test_mentioned_player_is_compared_to_the_pick(facts, players, logs):
+    grounded = coach.add_mentions(facts, "Should I start Boom Bust instead?", players, logs)
+    [comp] = grounded["other_comparisons"]
+    assert set(comp["players"]) == {"Boom Bust", "Steady Star"}
+    assert comp["pick"] in comp["players"]
+    # the AI may now quote Boom Bust's numbers
+    proj = comp["players"]["Boom Bust"]["projection"]
+    assert coach.unsupported_numbers(f"Boom Bust projects {proj}.", grounded) == []
+
+
+def test_players_on_screen_are_not_looked_up_again(facts, players, logs):
+    assert coach.add_mentions(facts, "Why Steady Star?", players, logs) == facts
+
+
+def test_two_mentions_are_compared_with_each_other(players, logs):
+    facts = coach.build_facts(None, SCORING)
+    grounded = coach.add_mentions(facts, "Boom Bust or Bench Guy?", players, logs)
+    assert set(grounded["other_comparisons"][0]["players"]) == {"Boom Bust", "Bench Guy"}
+    assert set(grounded["mentioned_players"]) == {"Boom Bust", "Bench Guy"}

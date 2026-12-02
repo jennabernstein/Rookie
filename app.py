@@ -21,7 +21,8 @@ from ui import coach as coach_ui
 from ui import components as ui
 from ui import learn
 
-st.set_page_config(page_title="Rookie · Fantasy basketball, explained", page_icon="🏀", layout="wide")
+st.set_page_config(page_title="Rookie · Fantasy basketball, explained", page_icon="🏀", layout="wide",
+                   initial_sidebar_state="auto")  # coach panel: open on desktop, tucked away on phones
 ui.inject_css()
 
 STAT_NAMES = {"PTS": "Points", "REB": "Rebounds", "AST": "Assists", "STL": "Steals",
@@ -88,9 +89,7 @@ def default_index(name: str, fallback: int) -> int:
     return NAMES.index(name) if name in NAMES else fallback
 
 
-tab_compare, tab_players, tab_learn, tab_coach = st.tabs(
-    ["⚖️  Compare", "📋  All Players", "📚  Learn", "💬  AI Coach"]
-)
+tab_compare, tab_players, tab_learn = st.tabs(["⚖️  Compare", "📋  All Players", "📚  Learn"])
 
 # --- Compare -----------------------------------------------------------------
 
@@ -101,6 +100,7 @@ with tab_compare:
     name_b = col_b.selectbox("🔵 Player 2", NAMES, index=default_index("Victor Wembanyama", 1),
                              format_func=LABELS.get, key="player_b")
 
+    facts = build_facts(None, scoring)  # what the coach panel can see
     if name_a == name_b:
         st.info("Pick two different players to compare.")
     else:
@@ -216,8 +216,6 @@ with tab_players:
 with tab_learn:
     learn.render()
 
-with tab_coach:
-    if name_a == name_b:
-        st.info("Pick two different players on the ⚖️ Compare tab, then ask the coach about them.")
-    else:
-        coach_ui.coach_chat(facts)
+# --- AI coach side panel (visible from every tab) ------------------------------------
+
+coach_ui.coach_panel(facts, players, logs, table if pro else None)
