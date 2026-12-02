@@ -1,0 +1,14 @@
+# HerLeague brand theme (safe to commit; secrets live in secrets.toml)
+[theme]
+base = "light"
+primaryColor = "#C2185B"          # raspberry: buttons, highlights
+backgroundColor = "#FFFAFB"       # warm off-white
+secondaryBackgroundColor = "#FCE8EF"  # blush: sidebar, cards
+textColor = "#2A1A22"
+font = "sans serif"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
