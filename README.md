@@ -4,6 +4,8 @@
 
 Rookie is an AI fantasy basketball coach for people who feel like outsiders to fantasy sports, whether they're brand new or want to understand the *why* behind a pick. Most fantasy tools assume you already speak the language. Rookie teaches it.
 
+**▶ Live site: [rookie-7cv3.onrender.com](https://rookie-7cv3.onrender.com)**: the production-style version, with its own frontend, backend and database ([`v2` branch](https://github.com/jennabernstein/Rookie/tree/v2), [details below](#v2-a-production-style-rebuild)).
+
 ![Compare two players, with the coach answering a question about a player who isn't on screen](docs/screenshots/compare-and-coach.png)
 
 ## What it does
@@ -109,6 +111,31 @@ Each one was fixed in the prompt and confirmed on the next run.
 | Data | `data/` | Pulled locally from stats.nba.com (`data/fetch_players.py`) and committed as CSV, because stats.nba.com blocks cloud hosts |
 
 Hosted on Streamlit Community Cloud. Total cost: $0.
+
+## v2: a production-style rebuild
+
+The Streamlit app is one Python program: the same code builds the page and runs the engine. That makes it quick to build and to demo. The [`v2` branch](https://github.com/jennabernstein/Rookie/tree/v2) splits it into the pieces a real product would have, and it's deployed at **[rookie-7cv3.onrender.com](https://rookie-7cv3.onrender.com)**.
+
+```mermaid
+flowchart LR
+    B["Browser<br/>React + TypeScript"] -->|"JSON over HTTP"| A["FastAPI<br/>api/"]
+    A --> E["Engine<br/>engine/ (unchanged)"]
+    A --> G["Gemini<br/>the coach"]
+    A --> P[("Neon Postgres<br/>caps + answer log")]
+```
+
+| Layer | What | Why |
+|---|---|---|
+| **Frontend** | React 19 + Vite + TypeScript (`web/`) | Updates only what changed, instead of re-running the whole script on every click. Same pages as the Streamlit app: Compare, All Players, Rookie/Pro modes and the coach panel |
+| **Backend** | FastAPI (`api/`) | Typed endpoints: `/api/compare`, `/api/players`, `/api/coach` and more, with interactive docs at [`/docs`](https://rookie-7cv3.onrender.com/docs). Still thin glue: every number comes from the same `engine/` |
+| **Contract** | OpenAPI → generated TypeScript types | `npm run gen:api` builds the frontend's types from the API itself. If the backend renames a field, the frontend stops compiling instead of breaking for users |
+| **Database** | Neon Postgres (free tier), psycopg 3 | The coach's caps live here, so a refresh or server restart doesn't reset them. Every answer is logged for spotting bad ones and writing new evals. Visitor IPs are stored only as a keyed hash. Schema changes are versioned migrations (`api/migrations/`) |
+| **Deploy** | One Docker container on Render's free tier | The container builds the frontend and serves it beside the API: one URL, no CORS. Every push to `v2` redeploys automatically, migrations run on start, and secrets live only in Render's settings |
+| **Tests** | 81 pytest tests | Adds API tests, plus database tests that run against a throwaway Neon branch |
+
+**Trade-offs.** Three things to run and deploy instead of one. The free server sleeps after 15 idle minutes, so the first visit can take up to a minute. The Learn tab hasn't been ported yet. Total cost is still $0.
+
+Run v2 locally: `uvicorn api.main:app --reload` in the repo root, then `npm install && npm run dev` in `web/` (see [`web/README.md`](https://github.com/jennabernstein/Rookie/blob/v2/web/README.md)).
 
 ## Run locally
 
