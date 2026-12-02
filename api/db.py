@@ -98,7 +98,8 @@ if __name__ == "__main__":
     if sys.argv[1:] != ["migrate"]:
         sys.exit("usage: python -m api.db migrate")
     load_env()
-    if not enabled():
-        sys.exit("No DATABASE_URL. Run `neon checkout <branch>` or `neon deploy` first.")
+    if not enabled():  # fine: the API then counts caps in memory
+        print("No DATABASE_URL, so no migrations to run.")
+        sys.exit(0)
     names = migrate()
     print("Applied: " + ", ".join(names) if names else "Already up to date.")

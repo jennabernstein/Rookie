@@ -1,0 +1,12 @@
+# Never send secrets or local state into the image.
+.git
+.venv
+**/node_modules
+**/__pycache__
+.env*
+.neon
+.streamlit/secrets.toml
+web/dist
+evals/results
+docs
+tests

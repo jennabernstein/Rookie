@@ -29,6 +29,7 @@ import tomllib
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 import pandas as pd
 
 from api import db
@@ -220,3 +221,11 @@ def coach_client():
     if not key or key == "paste-your-key-here":
         return None
     return coach.make_client(key)
+
+
+# --- The website ------------------------------------------------------------------------------------
+# In production one service serves both: /api/* above, and the built React app (web/dist) for
+# everything else. Same origin, so no CORS. Mounted last so the API routes win.
+WEB = Path(__file__).parent.parent / "web" / "dist"
+if WEB.is_dir():
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

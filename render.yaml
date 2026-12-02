@@ -1,0 +1,18 @@
+# Render Blueprint: New > Blueprint in the Render dashboard, pick this repo and branch.
+# Secrets marked sync: false are typed into the dashboard, never committed.
+services:
+  - type: web
+    name: rookie
+    runtime: docker
+    plan: free
+    branch: v2
+    healthCheckPath: /api/health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL            # Neon production branch, pooled (-pooler)
+        sync: false
+      - key: DATABASE_URL_UNPOOLED   # Neon production branch, direct (migrations)
+        sync: false
+      - key: VISITOR_SALT            # keys the hash of visitor IPs
+        generateValue: true
