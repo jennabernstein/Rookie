@@ -52,13 +52,11 @@ NBA stats ─▶ engine (Python) ─▶ verdict + facts ─▶ Gemini ─▶ num
 
 ### Staying inside the free tier
 
-Rookie runs on Gemini's free tier (roughly 500 requests a day per key), which every visitor shares. Three things protect it:
+Rookie is a personal project built on a $0 budget, so the live app runs on one free-tier Gemini key that every visitor shares. The caps below keep the coach available to everyone, instead of letting a few heavy sessions use up the day's quota. Three things protect it:
 
 - **Caching:** the same matchup and the same question reuse the earlier answer, with no new request.
 - **Per-visitor cap:** 15 AI answers per session. A counter appears when 5 are left. After that, the coach answers with the engine's built-in summary, so everything still works. A page refresh starts a new session, so this cap stops casual overuse, not a determined user.
 - **Daily cap:** 400 AI answers per day across all visitors. That's the real backstop. It leaves headroom under the free limit and resets at midnight Pacific, when Gemini's quota does.
-
-With billing left off on the Google project, the worst case is that the coach switches to the engine's summaries until the next day. It can't cost money. The API key lives only in Streamlit's secrets and is never sent to the browser.
 
 ## Evals: measuring the coach, not just trusting it
 
