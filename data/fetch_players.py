@@ -1,31 +1,41 @@
-"""Download NBA player stats and save them as CSV files.
+"""Download NBA player stats and the season schedule, and save them as files.
 
 Run this on your laptop, NOT in the deployed app:
     python data/fetch_players.py
 
 Why: stats.nba.com often blocks requests from cloud servers (like Streamlit
-Cloud). So we fetch the data locally, commit the CSVs, and the deployed app
-just reads files. Re-run this whenever you want fresher stats.
+Cloud). So we fetch the data locally, commit the files, and the deployed app
+just reads them. Re-run this whenever you want fresher stats.
 
 Outputs:
     data/players.csv    one row per player: season per-game averages + position
-    data/game_logs.csv  each player's most recent games (for "recent form"
-                        and consistency calculations)
+    data/game_logs.csv  each player's most recent games (recent form, consistency)
+    data/schedule.csv   every regular-season game (games-per-week, back-to-backs)
+    data/meta.json      when this snapshot was taken
 """
 
+from datetime import date
 from pathlib import Path
+import json
 import time
 
 import pandas as pd
-from nba_api.stats.endpoints import leaguedashplayerstats, playergamelogs, playerindex
+from nba_api.stats.endpoints import (
+    leaguedashplayerstats,
+    playergamelogs,
+    playerindex,
+    scheduleleaguev2,
+)
 
 SEASON = "2026-27"
 MIN_GAMES = 5          # skip players with too few games to judge
 RECENT_GAMES = 10      # how many recent games to keep per player
 DATA_DIR = Path(__file__).parent
 
-# The stat columns our fantasy scoring engine needs.
-STAT_COLS = ["PTS", "REB", "AST", "STL", "BLK", "TOV", "FG3M", "MIN"]
+# The stat columns our scoring engine needs. Shooting makes/attempts are
+# included because some leagues (e.g. ESPN-style) reward makes and penalize misses.
+STAT_COLS = ["PTS", "REB", "AST", "STL", "BLK", "TOV", "FG3M",
+             "FGM", "FGA", "FTM", "FTA", "MIN"]
 
 
 def fetch_season_averages() -> pd.DataFrame:
@@ -53,6 +63,19 @@ def fetch_recent_games() -> pd.DataFrame:
     return df.groupby("PLAYER_ID").head(RECENT_GAMES)
 
 
+def fetch_schedule() -> pd.DataFrame:
+    df = scheduleleaguev2.ScheduleLeagueV2(season=SEASON, timeout=60).get_data_frames()[0]
+    df = df[df["gameId"].str.startswith("002")]  # 002 = regular season (no preseason)
+    out = pd.DataFrame({
+        "GAME_ID": df["gameId"],
+        "GAME_DATE": pd.to_datetime(df["gameDateEst"]).dt.date,
+        "HOME": df["homeTeam_teamTricode"],
+        "AWAY": df["awayTeam_teamTricode"],
+        "FINAL": df["gameStatus"] == 3,
+    })
+    return out.sort_values(["GAME_DATE", "GAME_ID"])
+
+
 def main() -> None:
     print(f"Fetching {SEASON} season averages...")
     players = fetch_season_averages()
@@ -67,10 +90,18 @@ def main() -> None:
     print("Fetching recent game logs...")
     logs = fetch_recent_games()
     logs = logs[logs["PLAYER_ID"].isin(players["PLAYER_ID"])]
+    time.sleep(1)
+
+    print("Fetching schedule...")
+    schedule = fetch_schedule()
 
     players.to_csv(DATA_DIR / "players.csv", index=False)
     logs.to_csv(DATA_DIR / "game_logs.csv", index=False)
-    print(f"Saved {len(players)} players and {len(logs)} game log rows.")
+    schedule.to_csv(DATA_DIR / "schedule.csv", index=False)
+    (DATA_DIR / "meta.json").write_text(json.dumps(
+        {"season": SEASON, "snapshot_date": date.today().isoformat()}, indent=2) + "\n")
+    print(f"Saved {len(players)} players, {len(logs)} game log rows, "
+          f"{len(schedule)} scheduled games.")
 
 
 if __name__ == "__main__":

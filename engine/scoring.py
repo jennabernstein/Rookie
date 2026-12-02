@@ -17,6 +17,16 @@ SCORING: dict[str, float] = {
     "TOV": -1.0,  # turnovers count AGAINST you
 }
 
+# Common league scoring styles. Every league can customize these, so the app
+# labels them "-style" and lets users edit the numbers to match their league.
+SCORING_PRESETS: dict[str, dict[str, float]] = {
+    "Standard points (Yahoo-style)": SCORING,
+    "Shooting-weighted points (ESPN-style)": {
+        "PTS": 1.0, "FG3M": 1.0, "FGM": 2.0, "FGA": -1.0, "FTM": 1.0, "FTA": -1.0,
+        "REB": 1.0, "AST": 2.0, "STL": 4.0, "BLK": 4.0, "TOV": -2.0,
+    },
+}
+
 
 def fantasy_points(stats: pd.Series | pd.DataFrame, scoring: dict[str, float] = SCORING):
     """Fantasy points for one stat line (Series) or many rows (DataFrame).

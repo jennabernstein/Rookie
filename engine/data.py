@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+import json
 import unicodedata
 
 import pandas as pd
@@ -21,6 +22,20 @@ def load_players() -> pd.DataFrame:
 def load_game_logs() -> pd.DataFrame:
     """Each player's most recent games (newest first), with FPTS added."""
     return add_fantasy_points(pd.read_csv(DATA_DIR / "game_logs.csv"))
+
+
+@lru_cache(maxsize=1)
+def load_schedule() -> pd.DataFrame:
+    """Every regular-season game: GAME_DATE, HOME, AWAY, FINAL (already played)."""
+    df = pd.read_csv(DATA_DIR / "schedule.csv", dtype={"GAME_ID": str})
+    df["GAME_DATE"] = pd.to_datetime(df["GAME_DATE"]).dt.date
+    return df
+
+
+@lru_cache(maxsize=1)
+def load_meta() -> dict:
+    """Snapshot info, e.g. {"season": "2026-27", "snapshot_date": "2026-12-01"}."""
+    return json.loads((DATA_DIR / "meta.json").read_text())
 
 
 def _normalize(name: str) -> str:

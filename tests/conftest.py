@@ -9,7 +9,7 @@ from engine.scoring import add_fantasy_points
 def _player(pid, name, pos, pts, reb, ast, stl=0.0, blk=0.0, tov=0.0):
     return {"PLAYER_ID": pid, "PLAYER_NAME": name, "TEAM": "TST", "GP": 10, "POSITION": pos,
             "PTS": pts, "REB": reb, "AST": ast, "STL": stl, "BLK": blk, "TOV": tov,
-            "FG3M": 0.0, "MIN": 30.0}
+            "FG3M": 0.0, "FGM": 0.0, "FGA": 0.0, "FTM": 0.0, "FTA": 0.0, "MIN": 30.0}
 
 
 @pytest.fixture
