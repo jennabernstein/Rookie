@@ -1,10 +1,10 @@
-# HerLeague brand theme (safe to commit; secrets live in secrets.toml)
+# Rookie brand theme (safe to commit; secrets live in secrets.toml)
 [theme]
-base = "light"
-primaryColor = "#C2185B"          # raspberry: buttons, highlights
-backgroundColor = "#FFFAFB"       # warm off-white
-secondaryBackgroundColor = "#FCE8EF"  # blush: sidebar, cards
-textColor = "#2A1A22"
+base = "dark"
+primaryColor = "#FF6B2C"              # basketball orange: buttons, focus, highlights
+backgroundColor = "#0B1220"           # deep navy
+secondaryBackgroundColor = "#151E31"  # card / input navy
+textColor = "#E8ECF4"
 font = "sans serif"
 
 [server]

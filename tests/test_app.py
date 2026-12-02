@@ -3,13 +3,18 @@
 from streamlit.testing.v1 import AppTest
 
 
+def _page_html(at) -> str:
+    return " ".join(m.value for m in at.markdown)
+
+
 def test_app_renders_default_comparison():
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     assert not at.exception
-    assert at.title[0].value == "🏀 HerLeague"
+    html = _page_html(at)
+    assert "ROOKIE" in html
+    assert "Start " in html          # verdict banner
+    assert "Tale of the tape" in html
     assert len(at.selectbox) == 2
-    verdict = (at.success or at.warning)[0].value
-    assert "Start" in verdict or "Toss-up" in verdict
 
 
 def test_app_handles_same_player_twice():
