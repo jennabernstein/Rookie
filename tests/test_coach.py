@@ -159,3 +159,15 @@ def test_two_mentions_are_compared_with_each_other(players, logs):
     grounded = coach.add_mentions(facts, "Boom Bust or Bench Guy?", players, logs)
     assert set(grounded["other_comparisons"][0]["players"]) == {"Boom Bust", "Bench Guy"}
     assert set(grounded["mentioned_players"]) == {"Boom Bust", "Bench Guy"}
+
+
+# --- Panel helpers -----------------------------------------------------------------
+
+def test_suggestions_fit_the_mode(facts):
+    from ui.coach import suggestions
+    rookie = suggestions(facts)
+    assert rookie[0] == "Why start Star?"  # names the engine's pick
+    pro = {**facts, "current_matchup": {**facts["current_matchup"], "mode": "pro"}}
+    assert any("waiver" in s for s in suggestions(pro))
+    assert not any("waiver" in s for s in rookie)
+    assert len(suggestions(coach.build_facts(None, SCORING))) == 4

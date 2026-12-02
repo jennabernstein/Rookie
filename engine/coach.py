@@ -19,7 +19,7 @@ import re
 
 import pandas as pd
 
-from engine.advanced import compare_pro
+from engine.advanced import compare_pro, waiver_finds
 from engine.compare import compare_players, player_profile
 from engine.data import _normalize
 
@@ -50,13 +50,17 @@ You get FACTS computed by Rookie's engine:
 - current_matchup: the two players the user is comparing on screen, and the engine's pick.
 - other_comparisons: the engine's verdict for other players the user mentioned.
 - mentioned_players: numbers for players the user asked about.
+- waiver_finds (Pro mode): the engine's best pickups this week, players probably
+  not on any roster in the user's league.
 The engine has already made every decision. Your job is to explain and advise.
 
 Rules:
 - Every number you mention must appear in FACTS exactly as written. Do not do
   arithmetic, estimate, or round. Never quote a stat that is not in FACTS, even
   if you know it.
-- Never contradict an engine pick in FACTS. For a question about another player,
+- Never contradict an engine pick in FACTS. If the honest answer to the question
+  favors the other player (e.g. he's steadier), say so, then say the engine still
+  picks its player and why, in one sentence. For a question about another player,
   use that player's entry in other_comparisons.
 - You can answer anything about fantasy basketball: rules, strategy, terms,
   trades, waivers. Use the GLOSSARY definitions. Give general advice without
@@ -117,6 +121,16 @@ def build_facts(result: dict | None, scoring: dict) -> dict:
             "players": result["players"],
         }
     return facts
+
+
+def add_waivers(facts: dict, table: pd.DataFrame, limit: int = 5) -> dict:
+    """Pro mode: the engine's top waiver pickups for the week, so the coach can name them."""
+    cols = {"PLAYER_NAME": "name", "TEAM": "team", "POSITION": "position", "GAMES_WEEK": "games_left",
+            "PROJ": "projection_per_game", "WEEK_PROJ": "projection_this_week"}
+    finds = waiver_finds(table, limit=limit)[list(cols)].rename(columns=cols)
+    finds[["projection_per_game", "projection_this_week"]] = finds[
+        ["projection_per_game", "projection_this_week"]].round(1)
+    return {**facts, "waiver_finds": finds.to_dict("records")}
 
 
 def find_mentioned(text: str, names: list[str]) -> list[str]:

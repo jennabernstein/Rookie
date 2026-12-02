@@ -48,3 +48,26 @@ def test_learn_quiz_scores_answers():
     at.radio(key="quiz_1").set_value("Player A").run()
     assert any("Correct" in s.value for s in at.success)
     assert not at.exception
+
+
+def test_coach_panel_suggestion_is_sent_and_suggestions_hide():
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.secrets["GEMINI_API_KEY"] = ""  # offline: engine summary, no API call
+    at.run()
+    first = next(b for b in at.button if b.key.startswith("suggest_"))
+    first.click().run()
+    assert not at.exception
+    assert not any(b.key.startswith("suggest_") for b in at.button)   # suggestions gone
+    assert len(at.chat_message) == 2                                   # question + answer
+    assert at.chat_message[0].markdown[0].value == first.label
+
+
+def test_coach_panel_closes_and_reopens():
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.secrets["GEMINI_API_KEY"] = ""
+    at.run()
+    next(b for b in at.button if b.key == "coach_close").click().run()
+    assert not any(b.key == "coach_close" for b in at.button)
+    next(b for b in at.button if b.key == "coach_open_btn").click().run()
+    assert any(b.key == "coach_close" for b in at.button)
+    assert not at.exception

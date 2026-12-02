@@ -1,7 +1,7 @@
-"""AI coach on the page: the "Coach's take" on Compare, and the chat side panel.
+"""AI coach on the page: the "Explain this pick" button, and the chat panel on the right.
 
 The thinking lives in engine/coach.py; this file only handles the API key,
-caching (the free Gemini tier has rate limits) and display.
+caching (the free Gemini tier has rate limits), the panel and display.
 """
 
 import json
@@ -11,20 +11,65 @@ import streamlit as st
 
 from engine import coach
 
-SUGGESTIONS = [
-    "Why this pick?",
-    "Which one is the safer start?",
-    "What is value over replacement?",
-    "How do I find good waiver pickups?",
-]
-
+# Streamlit tags keyed elements with a "st-key-<key>" class, which we style here.
 PANEL_CSS = """
 <style>
-section[data-testid="stSidebar"] { min-width: 360px; }
-section[data-testid="stSidebar"] .stButton button { justify-content: flex-start; text-align: left; }
+.block-container { max-width: 1560px; }  /* room for the panel without squeezing the page */
+div[data-testid="stColumn"]:has(.st-key-coach_panel) {
+  position: sticky; top: 3.75rem; align-self: flex-start;   /* stays in view while you scroll */
+}
+.st-key-coach_panel {
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px; padding: 1rem 1rem 0.75rem;
+}
+.st-key-coach_panel .rk-coach-title { font-family: 'Archivo Black', sans-serif; font-size: 1.15rem; }
+.st-key-coach_panel [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }   /* keep ✕ beside the title */
+.st-key-coach_panel [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; }
+/* Phones: the panel stacks under the page, so a floating button jumps down to it. */
+.rk-coach-jump { display: none; }
+#ask-the-coach { scroll-margin-top: 4.5rem; }   /* land below the top bar */
+@media (max-width: 640px) {
+  .rk-coach-jump {
+    display: block; position: fixed; right: 1rem; bottom: 1rem; z-index: 1000;
+    background: #FF6B2C; color: #0B0F17 !important; font-weight: 700; text-decoration: none !important;
+    border-radius: 999px; padding: 0.65rem 1.1rem; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+}
+</style>
+<a class="rk-coach-jump" href="#ask-the-coach">💬 Ask the coach</a>
+"""
+
+OPEN_BUTTON_CSS = """
+<style>
+.st-key-coach_open_btn { position: fixed; right: 1.75rem; bottom: 1.75rem; z-index: 1000; width: auto; }
+.st-key-coach_open_btn button {
+  border-radius: 999px; padding: 0.7rem 1.3rem; font-weight: 700;
+  background: #FF6B2C; color: #0B0F17; border: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+}
+.st-key-coach_open_btn button:hover { background: #ff8550; color: #0B0F17; }
 </style>
 """
 
+
+# --- Open / closed ---------------------------------------------------------------------
+
+def is_open() -> bool:
+    return st.session_state.setdefault("coach_open", True)
+
+
+def _set_open(value: bool) -> None:
+    st.session_state["coach_open"] = value
+
+
+def open_button() -> None:
+    """Floating chat bubble in the corner, shown only while the panel is closed."""
+    if is_open():
+        return
+    st.markdown(OPEN_BUTTON_CSS, unsafe_allow_html=True)
+    st.button("💬  Ask the coach", key="coach_open_btn", on_click=_set_open, args=(True,))
+
+
+# --- Asking (cached) ---------------------------------------------------------------------
 
 @st.cache_resource(show_spinner=False)
 def _client():
@@ -65,55 +110,72 @@ def _show(reply: dict) -> None:
     if reply["source"] == "template":
         st.caption("📐 Built-in summary from Rookie's engine")
     else:
-        st.caption(f"🤖 {reply['source']} · numbers checked against Rookie's engine ✓")
+        st.caption(f"Gemini · {reply['source'].removeprefix('gemini-')} · every number checked against "
+                   "Rookie's engine ✓")
 
+
+# --- Compare tab button -------------------------------------------------------------------
 
 def coach_take(facts: dict) -> None:
-    """Compare tab: one button that explains the pick in plain English."""
+    """Compare tab: one button that explains the pick."""
     key = _dumps(facts)  # new matchup or scoring → the button comes back
     shown = st.session_state.setdefault("coach_explained", set())
     with st.container(border=True):
         if key in shown:
-            st.markdown("**🤖 Coach's take**")
+            st.markdown("**✨ Coach's take**")
             with st.spinner("Coach is thinking..."):
                 _show(_ask(facts, coach.EXPLAIN))
-        elif st.button("🤖  Explain this pick in plain English", key="explain", width="stretch"):
+        elif st.button("Explain this pick", key="explain", icon=":material/auto_awesome:", width="stretch"):
             shown.add(key)
             st.rerun()
 
 
+# --- Chat panel ---------------------------------------------------------------------------
+
+def suggestions(facts: dict) -> list[str]:
+    """Starter questions that fit the mode, naming the engine's current pick."""
+    matchup = facts.get("current_matchup")
+    if not matchup:
+        return ["How does fantasy scoring work?", "What makes a good fantasy player?",
+                "What is the waiver wire?", "How do I set a good lineup?"]
+    pick = matchup["pick"].split(" ", 1)[-1]
+    if matchup["mode"] == "pro":
+        return [f"Why start {pick} this week?", "Do back-to-backs matter here?",
+                "Who are good waiver pickups this week?", "What is value over replacement?"]
+    return [f"Why start {pick}?", "Which one is the safer start?",
+            "What do floor and ceiling mean?", "How does fantasy scoring work?"]
+
+
+def _queue(question: str) -> None:
+    """A suggestion was clicked: send it as if it were typed."""
+    st.session_state["coach_pending"] = question
+
+
 def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
                 table: pd.DataFrame | None = None) -> None:
-    """Side panel chat: ask anything; the coach can see the matchup on screen."""
+    """Right-hand chat panel: ask anything; the coach can see the matchup on screen."""
     st.markdown(PANEL_CSS, unsafe_allow_html=True)
     history = st.session_state.setdefault("coach_chat", [])
+    if table is not None:
+        facts = coach.add_waivers(facts, table)
 
-    with st.sidebar:
-        st.markdown("### 🏀 Ask the coach")
+    with st.container(key="coach_panel"):
+        title, close = st.columns([5, 1], vertical_alignment="center")
+        title.markdown('<div class="rk-coach-title" id="ask-the-coach">🏀 Ask the coach</div>',
+                       unsafe_allow_html=True)
+        close.button("✕", key="coach_close", help="Hide the coach", on_click=_set_open, args=(False,))
+
         matchup = facts.get("current_matchup")
         if matchup:
             a, b = list(matchup["players"])
             mode = "Pro · this week" if matchup["mode"] == "pro" else "Rookie · per game"
             st.caption(f"👀 Looking at **{a}** vs **{b}** ({mode}). Engine's pick: **{matchup['pick']}**.")
-        st.caption("Ask about any player, term or strategy. Numbers come only from Rookie's engine "
-                   "and are checked before you see them.")
+        else:
+            st.caption("👀 Pick two players on ⚖️ Compare and I'll see them too.")
 
-        picked = None
-        if not history:
-            for text in SUGGESTIONS:
-                if st.button(text, key=f"suggest_{text}", width="stretch"):
-                    picked = text
-
-        messages = st.container()
-        question = st.chat_input("Ask anything, e.g. “Should I start LeBron instead?”") or picked
-
-        if question:
-            # Look up anyone named in this question (or the last one, for "what about him?").
-            recent = " ".join(m["text"] for m in history[-2:] if m["role"] == "user")
-            grounded = coach.add_mentions(facts, f"{recent} {question}", players, logs, table)
-            with messages, st.spinner("Coach is thinking..."):
-                reply = _ask(grounded, question, history)
-            history += [{"role": "user", "text": question}, {"role": "assistant", **reply}]
+        messages = st.container(height=460, key="coach_msgs", border=False)
+        typed = st.chat_input("Ask anything, e.g. “Should I start LeBron instead?”")
+        question = typed or st.session_state.pop("coach_pending", None)
 
         with messages:
             for msg in history:
@@ -122,6 +184,23 @@ def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
                         st.markdown(msg["text"])
                     else:
                         _show(msg)
-            if history and st.button("Clear chat", key="clear_chat"):
-                history.clear()
-                st.rerun()
+
+            if question:
+                with st.chat_message("user", avatar="🙋"):
+                    st.markdown(question)
+                # Look up anyone named here (or in the last question, for "what about him?").
+                recent = " ".join(m["text"] for m in history[-2:] if m["role"] == "user")
+                grounded = coach.add_mentions(facts, f"{recent} {question}", players, logs, table)
+                with st.chat_message("assistant", avatar="🏀"):
+                    with st.spinner("Coach is thinking..."):
+                        reply = _ask(grounded, question, history)
+                    _show(reply)
+                history += [{"role": "user", "text": question}, {"role": "assistant", **reply}]
+            elif not history:
+                st.caption("Try one of these, or type your own below:")
+                with st.container(key="coach_suggestions"):
+                    for text in suggestions(facts):
+                        st.button(text, key=f"suggest_{text}", width="stretch", on_click=_queue, args=(text,))
+
+        if history:
+            st.button("Clear chat", key="clear_chat", on_click=history.clear)
