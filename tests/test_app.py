@@ -71,3 +71,25 @@ def test_coach_panel_closes_and_reopens():
     next(b for b in at.button if b.key == "coach_open_btn").click().run()
     assert any(b.key == "coach_close" for b in at.button)
     assert not at.exception
+
+
+def test_used_suggestion_stays_gone_after_clear_chat():
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.secrets["GEMINI_API_KEY"] = ""
+    at.run()
+    first = next(b for b in at.button if b.key.startswith("suggest_"))
+    label = first.label
+    first.click().run()
+    next(b for b in at.button if b.key == "clear_chat").click().run()
+    shown = [b.label for b in at.button if b.key.startswith("suggest_")]
+    assert label not in shown and len(shown) == 3
+    assert not at.exception
+
+
+def test_input_example_disappears_after_first_question():
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.secrets["GEMINI_API_KEY"] = ""
+    at.run()
+    assert "LeBron" in at.chat_input[0].placeholder
+    at.chat_input[0].set_value("What is a floor?").run()
+    assert at.chat_input[0].placeholder == "Ask a follow-up…"

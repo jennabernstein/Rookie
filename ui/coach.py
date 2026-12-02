@@ -141,8 +141,16 @@ def coach_take(facts: dict) -> None:
 
 # --- Chat panel ---------------------------------------------------------------------------
 
-def suggestions(facts: dict) -> list[str]:
-    """Starter questions that fit the mode, naming the engine's current pick."""
+def suggestions(facts: dict, used: set[str] = frozenset()) -> list[str]:
+    """Starter questions that fit the mode, naming the engine's current pick, minus ones already asked."""
+    return [q for q in _all_suggestions(facts) if _norm(q) not in used]
+
+
+def _norm(question: str) -> str:
+    return " ".join(question.lower().strip(" ?!.").split())
+
+
+def _all_suggestions(facts: dict) -> list[str]:
     matchup = facts.get("current_matchup")
     if not matchup:
         return ["How does fantasy scoring work?", "What makes a good fantasy player?",
@@ -203,8 +211,13 @@ def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
             st.caption("👀 Pick two players on ⚖️ Compare and I'll see them too.")
 
         messages = st.container(key="coach_msgs")
-        typed = st.chat_input("Ask anything, e.g. “Should I start LeBron instead?”")
+        # The example only helps before the first question; after that it's just noise.
+        hint = "Ask a follow-up…" if history else "Ask anything, e.g. “Should I start LeBron instead?”"
+        typed = st.chat_input(hint, key="coach_input")
         question = typed or st.session_state.pop("coach_pending", None)
+        used = st.session_state.setdefault("coach_used", set())  # survives "Clear chat"
+        if question:
+            used.add(_norm(question))
 
         with messages:
             for msg in history:
@@ -213,6 +226,8 @@ def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
                         st.markdown(msg["text"])
                     else:
                         _show(msg)
+            if scroll := st.session_state.pop("coach_scroll", None):
+                st.html(SCROLL_TO_NEWEST.format(n=scroll), unsafe_allow_javascript=True)
 
             if question:
                 with st.chat_message("user", avatar="🙋"):
@@ -225,11 +240,14 @@ def coach_panel(facts: dict, players: pd.DataFrame, logs: pd.DataFrame,
                         reply = _ask(grounded, question, history)
                     _show(reply)
                 history += [{"role": "user", "text": question}, {"role": "assistant", **reply}]
-                st.html(SCROLL_TO_NEWEST.format(n=len(history)), unsafe_allow_javascript=True)
-            elif not history:
+                # Redraw once so the input box (drawn before this answer existed) updates too;
+                # the scroll to the new question happens on that redraw.
+                st.session_state["coach_scroll"] = len(history)
+                st.rerun()
+            elif not history and (remaining := suggestions(facts, used)):
                 st.caption("Try one of these, or type your own below:")
                 with st.container(key="coach_suggestions"):
-                    for text in suggestions(facts):
+                    for text in remaining:
                         st.button(text, key=f"suggest_{text}", width="stretch", on_click=_queue, args=(text,))
 
         if history:

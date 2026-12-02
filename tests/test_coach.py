@@ -171,3 +171,10 @@ def test_suggestions_fit_the_mode(facts):
     assert any("waiver" in s for s in suggestions(pro))
     assert not any("waiver" in s for s in rookie)
     assert len(suggestions(coach.build_facts(None, SCORING))) == 4
+
+
+def test_used_suggestions_are_not_offered_again(facts):
+    from ui.coach import _norm, suggestions
+    first, *rest = suggestions(facts)
+    assert suggestions(facts, {_norm(first)}) == rest
+    assert "Which one is the safer start?" not in suggestions(facts, {_norm("which one is the SAFER start")})
